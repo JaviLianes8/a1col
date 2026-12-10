@@ -2,41 +2,27 @@
 
 from __future__ import annotations
 
-import operator
 from dataclasses import dataclass, replace
 
 from ._columns import index_to_column
 from ._errors import OutOfBoundsError
-from ._limits import SheetLimits
+from ._limits import SheetLimits, check_limits
 from ._sheet import split_sheet, with_sheet_prefix
 from ._tokens import axis_text, cell_coords
-
-
-def as_int(name: str, value: int) -> int:
-    """Return ``value`` as a plain int (NumPy integers welcome); ``bool`` is refused."""
-    if isinstance(value, bool):
-        raise TypeError(f"{name} must be an int, got bool")
-    try:
-        return operator.index(value)
-    except TypeError:
-        raise TypeError(f"{name} must be an int, got {type(value).__name__}") from None
+from ._validation import check_capacity, int_value, require_bool, text_value
 
 
 def check_axis(name: str, value: int, limits: SheetLimits | None) -> int:
     """Validate a one-based axis value and return it as a plain int."""
-    value = as_int(name, value)
+    value = int_value(value, name)
     if value < 1:
-        raise OutOfBoundsError(f"{name} must be >= 1, got {value}")
-    if limits is not None:
-        (limits.check_column if name == "column" else limits.check_row)(value)
-    return value
+        raise OutOfBoundsError(f"{name} must be at least 1")
+    return check_limits(limits, name, check_capacity(value, name))
 
 
-def cell_from_body(
-    body: str, sheet: str | None, limits: SheetLimits | None, context: str
-) -> CellRef:
-    """Build a ``CellRef`` from A1 text without a sheet prefix; errors quote ``context``."""
-    column, row = cell_coords(body, limits, context)
+def cell_from_body(body: str, sheet: str | None, limits: SheetLimits | None) -> CellRef:
+    """Build a cell from A1 text without a sheet prefix."""
+    column, row = cell_coords(body, limits)
     return CellRef(column.value, row.value, column.absolute, row.absolute, sheet)
 
 
@@ -47,6 +33,10 @@ class CellRef:
     ``column`` and ``row`` are one-based (``A1`` is column 1, row 1). The two flags
     record the ``$`` markers, and ``sheet`` holds the unquoted sheet name or ``None``.
     ``str(cell)`` gives canonical A1 text: upper-case letters, quoting only as needed.
+
+    >>> from a1col import CellRef
+    >>> str(CellRef.parse("b$3"))
+    'B$3'
     """
 
     column: int
@@ -58,8 +48,12 @@ class CellRef:
     def __post_init__(self) -> None:
         object.__setattr__(self, "column", check_axis("column", self.column, None))
         object.__setattr__(self, "row", check_axis("row", self.row, None))
+        require_bool(self.column_absolute, "column_absolute")
+        require_bool(self.row_absolute, "row_absolute")
         if self.sheet is not None:
-            with_sheet_prefix(self.sheet, "")
+            sheet = text_value(self.sheet, "sheet name")
+            with_sheet_prefix(sheet, "")
+            object.__setattr__(self, "sheet", sheet)
 
     @classmethod
     def parse(cls, text: str, *, limits: SheetLimits | None = None) -> CellRef:
@@ -72,17 +66,17 @@ class CellRef:
             OutOfBoundsError: the cell lies outside ``limits``.
         """
         sheet, body = split_sheet(text)
-        return cell_from_body(body, sheet, limits, text)
+        return cell_from_body(body, sheet, limits)
 
     @classmethod
     def from_zero_based(
         cls, *, column: int, row: int, sheet: str | None = None, limits: SheetLimits | None = None
     ) -> CellRef:
         """Build a relative cell from zero-based indexes (``column=0, row=0`` is ``A1``)."""
-        column, row = as_int("column", column), as_int("row", row)
+        column, row = int_value(column, "column"), int_value(row, "row")
         for name, value in (("column", column), ("row", row)):
             if value < 0:
-                raise OutOfBoundsError(f"zero-based {name} must be >= 0, got {value}")
+                raise OutOfBoundsError(f"zero-based {name} must not be negative")
         return cls(column + 1, row + 1, sheet=sheet).check(limits)
 
     @property
@@ -102,13 +96,13 @@ class CellRef:
 
     def check(self, limits: SheetLimits | None) -> CellRef:
         """Return ``self`` if it fits ``limits`` (``None`` accepts any), else raise."""
-        if limits is not None:
-            limits.check_column(self.column)
-            limits.check_row(self.row)
+        check_limits(limits, "column", self.column)
+        check_limits(limits, "row", self.row)
         return self
 
     def to_a1(self, *, include_sheet: bool = True) -> str:
         """Return the A1 text, for example ``"$B3"`` or ``"'My Sheet'!B3"``."""
+        require_bool(include_sheet, "include_sheet")
         col = ("$" if self.column_absolute else "") + self.column_letters
         body = col + axis_text(self.row, self.row_absolute)
         return with_sheet_prefix(self.sheet if include_sheet else None, body)
@@ -136,7 +130,8 @@ class CellRef:
         Raises:
             OutOfBoundsError: the result would leave the grid (below one or past ``limits``).
         """
-        column, row = self.column + columns, self.row + rows
+        column = self.column + int_value(columns, "columns")
+        row = self.row + int_value(rows, "rows")
         check_axis("column", column, limits)
         check_axis("row", row, limits)
         return replace(self, column=column, row=row)
@@ -149,9 +144,10 @@ class CellRef:
         ``$B3`` translated by one row and one column becomes ``$B4``: the absolute
         column stays put. Raises ``OutOfBoundsError`` when a part would leave the grid.
         """
+        row_delta, col_delta = int_value(rows, "rows"), int_value(columns, "columns")
         return self.offset(
-            rows=0 if self.row_absolute else rows,
-            columns=0 if self.column_absolute else columns,
+            rows=0 if self.row_absolute else row_delta,
+            columns=0 if self.column_absolute else col_delta,
             limits=limits,
         )
 

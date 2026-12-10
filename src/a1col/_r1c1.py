@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ._errors import InvalidReferenceError
 from ._limits import SheetLimits
 from ._sheet import split_sheet, with_sheet_prefix
+from ._validation import decimal_value
 
 if TYPE_CHECKING:
     from ._cell import CellRef
@@ -28,6 +29,7 @@ def _axis(letter: str, value: int, absolute: bool, anchor_value: int | None) -> 
 
 
 def _body(cell: CellRef, anchor: CellRef | None) -> str:
+    anchor = _cell_anchor(anchor)
     row = _axis("R", cell.row, cell.row_absolute, None if anchor is None else anchor.row)
     col = _axis("C", cell.column, cell.column_absolute, None if anchor is None else anchor.column)
     return row + col
@@ -45,34 +47,32 @@ def range_to_r1c1(rng: RangeRef, anchor: CellRef | None) -> str:
 
 
 def _resolve(
-    name: str, plain: str | None, offset: str | None, anchor_value: int | None, text: str
+    name: str, plain: str | None, offset: str | None, anchor_value: int | None
 ) -> tuple[int, bool]:
     if plain is not None:
         if plain[0] == "0":
-            raise InvalidReferenceError(f"R1C1 {name} must be >= 1 without leading zeros: {text!r}")
-        return int(plain), True
+            raise InvalidReferenceError(f"R1C1 {name} must be positive without leading zeros")
+        return decimal_value(plain, name), True
     if anchor_value is None:
-        raise InvalidReferenceError(f"relative R1C1 reference needs an anchor cell: {text!r}")
-    delta = int(offset) if offset is not None else 0
-    digits = "" if offset is None else offset.lstrip("-")
+        raise InvalidReferenceError("relative R1C1 reference needs an anchor cell")
+    digits = "" if offset is None else offset.removeprefix("-")
     if digits.startswith("0") and (len(digits) > 1 or offset != digits):
-        raise InvalidReferenceError(f"R1C1 offset has a leading zero: {text!r}")
+        raise InvalidReferenceError("R1C1 offset has a leading zero or negative zero")
+    delta = decimal_value(offset, f"{name} offset") if offset is not None else 0
     return anchor_value + delta, False
 
 
 def _body_cell(
-    body: str, sheet: str | None, anchor: CellRef | None, limits: SheetLimits | None, text: str
+    body: str, sheet: str | None, anchor: CellRef | None, limits: SheetLimits | None
 ) -> CellRef:
     from ._cell import CellRef, check_axis
 
     match = _R1C1.fullmatch(body)
     if match is None:
-        raise InvalidReferenceError(f"not an R1C1 cell reference: {text!r}")
+        raise InvalidReferenceError("not an R1C1 cell reference")
     r_plain, r_off, c_plain, c_off = match.groups()
-    row, row_abs = _resolve("row", r_plain, r_off, None if anchor is None else anchor.row, text)
-    col, col_abs = _resolve(
-        "column", c_plain, c_off, None if anchor is None else anchor.column, text
-    )
+    row, row_abs = _resolve("row", r_plain, r_off, None if anchor is None else anchor.row)
+    col, col_abs = _resolve("column", c_plain, c_off, None if anchor is None else anchor.column)
     check_axis("row", row, limits)
     check_axis("column", col, limits)
     return CellRef(col, row, col_abs, row_abs, sheet)
@@ -81,7 +81,7 @@ def _body_cell(
 def cell_from_r1c1(text: str, anchor: CellRef | None, limits: SheetLimits | None) -> CellRef:
     """Parse one R1C1 cell, resolving relative parts against ``anchor``."""
     sheet, body = split_sheet(text)
-    return _body_cell(body, sheet, anchor, limits, text)
+    return _body_cell(body, sheet, _cell_anchor(anchor), limits)
 
 
 def range_from_r1c1(text: str, anchor: CellRef | None, limits: SheetLimits | None) -> RangeRef:
@@ -89,11 +89,12 @@ def range_from_r1c1(text: str, anchor: CellRef | None, limits: SheetLimits | Non
     from ._range import RangeRef
 
     sheet, body = split_sheet(text)
-    parts = body.split(":")
+    parts = body.split(":", 2)
     if len(parts) > 2:
-        raise InvalidReferenceError(f"a range has at most one ':': {text!r}")
-    start = _body_cell(parts[0], sheet, anchor, limits, text)
-    end = _body_cell(parts[-1], sheet, anchor, limits, text)
+        raise InvalidReferenceError("a range has at most one ':'")
+    anchor = _cell_anchor(anchor)
+    start = _body_cell(parts[0], sheet, anchor, limits)
+    end = _body_cell(parts[-1], sheet, anchor, limits)
     return RangeRef(start, end)
 
 
@@ -101,6 +102,7 @@ def span_to_r1c1(span: _Span, anchor: CellRef | None) -> str:
     """Render whole columns as ``C1:C3`` or whole rows as ``R[-1]:R2``."""
     from ._spans import ColumnSpan
 
+    anchor = _cell_anchor(anchor)
     is_col = isinstance(span, ColumnSpan)
     letter = "C" if is_col else "R"
     base = None if anchor is None else (anchor.column if is_col else anchor.row)
@@ -117,13 +119,13 @@ def span_from_r1c1(
     from ._spans import ColumnSpan, RowSpan
 
     sheet, body = split_sheet(text)
-    parts = body.split(":")
+    parts = body.split(":", 2)
     for pattern, name in ((_ROWS, "row"), (_COLS, "column")):
         matches = [pattern.fullmatch(part) for part in parts]
         if len(parts) > 2 or not all(matches):
             continue
         base = None if anchor is None else (anchor.row if name == "row" else anchor.column)
-        bounds = [_resolve(name, m[1], m[2], base, text) for m in matches if m is not None]
+        bounds = [_resolve(name, m[1], m[2], base) for m in matches if m is not None]
         values = [check_axis(name, value, limits) for value, _ in bounds]
         span_type = RowSpan if name == "row" else ColumnSpan
         return span_type(values[0], values[-1], bounds[0][1], bounds[-1][1], sheet)
@@ -142,6 +144,10 @@ def a1_to_r1c1(
     Raises:
         InvalidReferenceError: ``text`` is not an A1 reference.
         OutOfBoundsError: ``text`` lies outside ``limits``.
+
+    >>> from a1col import a1_to_r1c1
+    >>> a1_to_r1c1("B3", "A1")
+    'R[2]C[1]'
     """
     from ._parse import parse_ref
 
@@ -160,6 +166,10 @@ def r1c1_to_a1(
     Raises:
         InvalidReferenceError: bad syntax, or a relative part with no anchor.
         OutOfBoundsError: a part resolves above row 1, left of column A, or past ``limits``.
+
+    >>> from a1col import r1c1_to_a1
+    >>> r1c1_to_a1("R[-1]C[2]", "C3")
+    'E2'
     """
     resolved = _anchor(anchor)
     span = span_from_r1c1(text, resolved, limits)
@@ -172,4 +182,14 @@ def r1c1_to_a1(
 def _anchor(anchor: CellRef | str | None) -> CellRef | None:
     from ._cell import CellRef
 
-    return CellRef.parse(anchor) if isinstance(anchor, str) else anchor
+    if issubclass(type(anchor), str):
+        return CellRef.parse(cast(str, anchor))
+    return _cell_anchor(cast("CellRef | None", anchor))
+
+
+def _cell_anchor(anchor: CellRef | None) -> CellRef | None:
+    from ._cell import CellRef
+
+    if anchor is not None and not issubclass(type(anchor), CellRef):
+        raise TypeError("anchor must be a CellRef")
+    return anchor

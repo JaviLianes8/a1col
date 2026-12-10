@@ -67,6 +67,6 @@ def test_non_string_and_non_int_inputs_raise_type_error() -> None:
         index_to_column(1.0)  # type: ignore[arg-type]
 
 
-def test_long_columns_are_unbounded_without_limits() -> None:
+def test_long_columns_need_no_spreadsheet_preset() -> None:
     assert column_to_index("AAAA") == 18_279
     assert index_to_column(18_279) == "AAAA"

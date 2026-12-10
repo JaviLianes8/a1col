@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "a1col"
-version = "0.2.0"
+version = "1.0.0"
 description = "Spreadsheet A1 references: column letters, cells, ranges, sheets and R1C1, typed and dependency free"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,9 +13,14 @@ license-files = ["LICENSE"]
 authors = [{ name = "Javier Lianes", email = "javier@lianes8studio.com" }]
 keywords = ["spreadsheet", "a1", "r1c1", "column", "index", "range", "excel", "cell"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Typing :: Typed",
 ]
 dependencies = []
@@ -28,7 +33,7 @@ dev = ["ruff", "mypy", "pytest", "build", "twine"]
 
 [project.urls]
 Homepage = "https://lianes8studio.com"
-Repository = "https://github.com/JaviLianes8/a1col"
+Source = "https://github.com/JaviLianes8/a1col"
 Issues = "https://github.com/JaviLianes8/a1col/issues"
 Changelog = "https://github.com/JaviLianes8/a1col/blob/main/CHANGELOG.md"
 LinkedIn = "https://www.linkedin.com/in/jlianes/"
@@ -36,6 +41,10 @@ Funding = "https://buymeacoffee.com/jlianesglrs"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/a1col"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/scripts", "/README.md", "/GUIDE.md", "/CHANGELOG.md", "/LICENSE", "/pyproject.toml"]
+exclude = ["/tests/upstream/data", "/tests/upstream/excel-output.json"]
 
 [tool.ruff]
 line-length = 100

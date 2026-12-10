@@ -8,6 +8,7 @@ assertions cover the actual stdout, stderr and exit codes.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import venv
@@ -28,24 +29,29 @@ def _exe(env_dir: Path, name: str) -> Path:
 @pytest.fixture(scope="module")
 def a1col_cli(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Build a wheel, install it into a fresh venv and return the console script path."""
-    wheel_dir = tmp_path_factory.mktemp("a1col-wheel")
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "wheel",
-            "--no-deps",
-            "-w",
-            str(wheel_dir),
-            str(PROJECT_ROOT),
-        ],
-        check=True,
-        capture_output=True,
-        timeout=600,
-    )
-    wheels = sorted(wheel_dir.glob("a1col-*.whl"))
-    assert len(wheels) == 1, wheels
+    candidate = os.environ.get("A1COL_WHEEL")
+    if candidate is not None:
+        wheel = Path(candidate).resolve(strict=True)
+    else:
+        wheel_dir = tmp_path_factory.mktemp("a1col-wheel")
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "wheel",
+                "--no-deps",
+                "-w",
+                str(wheel_dir),
+                str(PROJECT_ROOT),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=120,
+        )
+        wheels = sorted(wheel_dir.glob("a1col-*.whl"))
+        assert len(wheels) == 1
+        wheel = wheels[0]
     env_dir = tmp_path_factory.mktemp("a1col-e2e-venv")
     venv.create(env_dir, with_pip=True)
     subprocess.run(
@@ -56,7 +62,7 @@ def a1col_cli(tmp_path_factory: pytest.TempPathFactory) -> Path:
             "install",
             "--quiet",
             "--no-deps",
-            str(wheels[0]),
+            str(wheel),
         ],
         check=True,
         capture_output=True,
@@ -103,7 +109,7 @@ def test_errors_go_to_stderr_with_exit_1(a1col_cli: Path) -> None:
     result = _run(a1col_cli, "--limits", "excel97", "parse", "IW1")
     assert result.returncode == 1
     assert result.stdout == ""
-    assert "257" in result.stderr
+    assert result.stderr == "a1col: error: column is outside the configured grid\n"
 
 
 def test_non_ascii_sheet_name_never_crashes(a1col_cli: Path) -> None:
@@ -118,7 +124,7 @@ def test_limits_apply_to_r1c1(a1col_cli: Path) -> None:
     result = _run(a1col_cli, "--limits", "excel97", "a1", "R1C300")
     assert result.returncode == 1
     assert result.stdout == ""
-    assert "300" in result.stderr
+    assert result.stderr == "a1col: error: column is outside the configured grid\n"
 
 
 def test_help_lists_examples(a1col_cli: Path) -> None:
@@ -135,3 +141,44 @@ def test_installed_library_imports_in_the_venv(a1col_cli: Path) -> None:
     version, size = result.stdout.split()
     assert size == "4"
     assert version == a1col.__version__
+
+
+@pytest.mark.parametrize("as_module", [False, True])
+@pytest.mark.parametrize(
+    ("arguments", "status"),
+    [
+        (["--help"], 0),
+        (["--version"], 0),
+        (["cells", "A1:C3"], 0),
+        (["parse", "A@"], 1),
+    ],
+)
+def test_installed_modes_tolerate_a_real_closed_stdout(
+    a1col_cli: Path, as_module: bool, arguments: list[str], status: int
+) -> None:
+    py = _exe(a1col_cli.parent.parent, "python")
+    command = [str(py), "-I", "-m", "a1col"] if as_module else [str(a1col_cli)]
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        result = subprocess.run(
+            command + arguments, stdout=writer, stderr=subprocess.PIPE, timeout=30
+        )
+    finally:
+        os.close(writer)
+    assert result.returncode == status
+    expected = b"a1col: error: not an A1 cell reference" if status else b""
+    assert result.stderr.strip() == expected
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["invalid-private-option"], ["offset", "A1", "--rows", "invalid-private-option"]],
+)
+def test_invalid_cli_usage_does_not_repeat_its_argument(
+    a1col_cli: Path, arguments: list[str]
+) -> None:
+    result = _run(a1col_cli, *arguments)
+    assert result.returncode == 1 and not result.stdout
+    assert "invalid-private-option" not in result.stderr
+    assert "a1col: error: invalid arguments; use --help" in result.stderr
