@@ -116,7 +116,8 @@ lenient about one thing: a bare name that would need quotes only because it read
 as a reference (`A1!B2`) is accepted, and printed back quoted (`'A1'!B2`).
 Three-dimensional references (`Sheet1:Sheet3!A1`, `'Sheet 1:Sheet 3'!A1`) are
 rejected, and no sheet name may contain `:`. Other application-specific rules, such
-as the 31 character limit in Excel, are not enforced.
+as the 31 character limit in Excel, are not enforced. Brackets in a sheet label
+are literal; the parser does not resolve references to another workbook.
 
 ## R1C1 notation
 
@@ -166,14 +167,15 @@ an absolute number. With an anchor, conversions round-trip exactly.
 | `EXCEL` | 16,384 (`XFD`) | 1,048,576 |
 | `EXCEL_97` | 256 (`IV`) | 65,536 |
 | `LIBREOFFICE` | 16,384 (`XFD`), standard Calc 7.4+ grid | 1,048,576 |
-| `GOOGLE_SHEETS` | 18,278 (`ZZZ`) | 20,000,000 (one-column ceiling, derived from the workbook cap) |
+| `GOOGLE_SHEETS` | 18,278 (`ZZZ`), retained preset value | 20,000,000 (one-column ceiling, derived from the workbook cap) |
 
 Define your own with `SheetLimits("Mine", max_columns, max_rows)`. Pass any of them
 as `limits=` to parsers and movers, or use `check_column`, `check_row`, `contains`
 and `last_column` directly.
 
 The [Google workbook cap](https://workspaceupdates.googleblog.com/2026/09/doubled-cell-limits-in-google-sheets-now-generally-available.html)
-counts all tabs; the preset only checks axes and cannot enforce it. The standard
+counts all tabs; the preset only checks axes and cannot enforce it. The column
+ceiling is the previously documented preset value, not a fresh provider guarantee. The standard
 Calc preset does not model optional jumbo sheets. Supply your own axes for a
 more restrictive spreadsheet or a nonstandard grid.
 
@@ -215,5 +217,6 @@ a1col [--limits {none,excel,excel97,libreoffice,google-sheets}] COMMAND
 
 `--limits` applies to every command. Results print to stdout with exit code 0. Every error prints `a1col: error: ...` to
 stderr with exit code 1, usage errors included. A consumer closing stdout early is
-not an input error; the command stops without a diagnostic. Both `a1col` and
+not an input error; the command stops without a diagnostic. The CLI streams even the tab-separated form one cell at a time.
+Both `a1col` and
 `python -m a1col` support `--version` and the same commands.

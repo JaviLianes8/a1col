@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import NoReturn
 
 from . import __version__
@@ -76,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--limits",
         choices=sorted(LIMITS),
         default="none",
-        help="grid to enforce (default: none, any size)",
+        help="grid to enforce (default: none); the 300-digit coordinate limit still applies",
     )
     sub = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
     col = sub.add_parser("column", help="column letters to a number, or a number to letters")
@@ -123,14 +123,20 @@ def _range_for_cells(ref: str, limits: SheetLimits | None) -> RangeRef:
     return parsed.to_range(limits)
 
 
+def _cell_chunks(rng: RangeRef, by_row: bool) -> Iterator[str]:
+    last_column = rng.max_column
+    for cell in rng.cells():
+        # Write one cell at a time even for TSV, so a stopped reader does not
+        # force enumeration of the rest of a potentially very wide row.
+        delimiter = "\t" if by_row and cell.column != last_column else "\n"
+        yield str(cell) + delimiter
+
+
 def _run(args: argparse.Namespace) -> Iterable[str]:
     limits = LIMITS[args.limits]
     if args.command == "cells":
-        rng = _range_for_cells(args.ref, limits)
-        if args.by_row:
-            return ("\t".join(map(str, row)) for row in rng.rows())
-        return map(str, rng.cells())
-    return [_run_one(args, limits)]
+        return _cell_chunks(_range_for_cells(args.ref, limits), args.by_row)
+    return [_run_one(args, limits) + "\n"]
 
 
 def _run_one(args: argparse.Namespace, limits: SheetLimits | None) -> str:
@@ -160,8 +166,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         configure_encoding(stream)
     try:
         args = build_parser().parse_args(argv)
-        for line in _run(args):
-            print(line)
+        for chunk in _run(args):
+            sys.stdout.write(chunk)
         sys.stdout.flush()
     except (A1Error, TypeError) as exc:
         report_error(str(exc))

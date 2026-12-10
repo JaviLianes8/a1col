@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.0.0] - 2026-12-10
 
-First stable release. The 24 names from 0.2.0, their parameter names and defaults,
+First stable release. The 26 names from 0.2.0, their parameter names and defaults,
 the frozen reference records and the existing console command remain supported.
 
 ### Added
@@ -30,13 +30,15 @@ the frozen reference records and the existing console command remain supported.
 - User-supplied reference text, sheet names, numbers and malformed option values
   are no longer echoed in errors. Use the exception type or status, not its text.
 - An invalid anchor, grid argument, flag or move amount raises `TypeError`, rather
-  than leaking an attribute or arithmetic error. Integer-like move values are
+  than leaking an attribute or arithmetic error. An integer conversion hook
+  that rejects input does not expose its original exception message. Integer-like move values are
   converted before arithmetic.
 
 ### Fixed
 
 - A CLI reader closing stdout early no longer emits a traceback for help,
-  version output or data. Diagnostics use stderr and keep their error status.
+  version output or data. Tab-separated rows stream cell by cell. Diagnostics
+  use stderr and keep their error status.
 
 ## [0.2.0]
 

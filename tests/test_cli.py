@@ -116,6 +116,8 @@ def test_help_has_runnable_examples(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "examples:" in out
     assert "a1col column AA" in out
+    assert "300-digit coordinate limit" in " ".join(out.split())
+    assert "any size" not in out
     assert "--limits" in out
 
 

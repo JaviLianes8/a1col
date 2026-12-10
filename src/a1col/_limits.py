@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import operator
 from dataclasses import dataclass
 
 from ._errors import A1Error, OutOfBoundsError
@@ -30,7 +29,7 @@ class SheetLimits:
         for field in ("max_columns", "max_rows"):
             value = getattr(self, field)
             try:
-                number = None if isinstance(value, bool) else operator.index(value)
+                number = int_value(value, field)
             except TypeError:
                 number = None
             if number is None or number < 1:
@@ -104,7 +103,7 @@ LIBREOFFICE = SheetLimits("LibreOffice Calc", 16_384, 1_048_576)
 """
 
 GOOGLE_SHEETS = SheetLimits("Google Sheets", 18_278, 20_000_000)
-"""Google Sheets: 18,278 columns (``A`` to ``ZZZ``).
+"""Google Sheets preset: its historical column ceiling of 18,278 (``A`` to ``ZZZ``).
 
 The row ceiling uses the 20 million cell cap across the spreadsheet. Axes
 are checked independently; the preset does not validate total workbook capacity.

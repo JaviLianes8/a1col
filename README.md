@@ -71,7 +71,7 @@ OutOfBoundsError
 
 Presets: `EXCEL` (16,384 columns to `XFD`, 1,048,576 rows), `EXCEL_97` (256 by
 65,536), `LIBREOFFICE` (Calc 7.4 and later, same grid as Excel) and `GOOGLE_SHEETS`
-(18,278 columns to `ZZZ`). The Google preset checks each axis, not the whole workbook's
+(retains the 18,278-column preset value, `ZZZ`). The Google preset checks each axis, not the whole workbook's
 20 million cell budget. Without `limits`, only the common 300-digit coordinate bound applies.
 
 ### Errors

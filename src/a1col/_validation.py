@@ -23,8 +23,13 @@ def int_value(value: int, label: str, *, allow_bool: bool = False) -> int:
         raise TypeError(f"{label} must be an integer, not bool")
     try:
         return operator.index(value)
-    except TypeError:
-        raise TypeError(f"{label} must be an integer") from None
+    except MemoryError:
+        raise
+    except Exception:
+        # The hook belongs to the caller. Build the public error outside its
+        # exception context rather than keeping its message or traceback.
+        pass
+    raise TypeError(f"{label} must be an integer")
 
 
 def require_bool(value: bool, label: str) -> None:
