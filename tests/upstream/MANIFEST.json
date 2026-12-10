@@ -1,0 +1,38 @@
+[
+  {
+    "file": "excel-a1.html",
+    "url": "https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oe376/db11a912-b1cb-4dff-b46d-9bedfd10cef0",
+    "revision": "MS-OE376 Part 4 section 3.18.8",
+    "retrieved": "2026-12-10",
+    "bytes": 38042,
+    "sha256": "aeb47ddd3c86cea2f50a383a2c02a9f1286dccb2f28c2570eaac493cb6d5dd6b",
+    "license": "Microsoft Open Specifications terms"
+  },
+  {
+    "file": "excel-r1c1.html",
+    "url": "https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/8d68c790-0571-44f6-8583-f837e72635ed",
+    "revision": "MS-OI29500 Part 1 section 18.17.2.3.2",
+    "retrieved": "2026-12-10",
+    "bytes": 37929,
+    "sha256": "d8ff0d2be92c066886b8705abb80dde0078a6adb9d88582164631503263d793e",
+    "license": "Microsoft Open Specifications terms"
+  },
+  {
+    "file": "calc-address.hxx",
+    "url": "https://raw.githubusercontent.com/LibreOffice/core/libreoffice-7.4.0.3/sc/inc/address.hxx",
+    "revision": "libreoffice-7.4.0.3",
+    "retrieved": "2026-12-10",
+    "bytes": 33306,
+    "sha256": "22bfcadd427f03d2bd58ff350252492c451a348bb103836ca04e6aa2eec666ed",
+    "license": "MPL-2.0 and Apache-2.0 notices"
+  },
+  {
+    "file": "google-sheets.html",
+    "url": "https://workspaceupdates.googleblog.com/2026/09/doubled-cell-limits-in-google-sheets-now-generally-available.html?m=1",
+    "revision": "2026-09-10",
+    "retrieved": "2026-12-10",
+    "bytes": 206269,
+    "sha256": "62b44490674a645ccf2b05f27e6bc4bbafa4e21665f6a5285ce4e659b33c2a48",
+    "license": "Google Workspace blog, reference only"
+  }
+]

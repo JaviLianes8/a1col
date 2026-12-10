@@ -1,8 +1,8 @@
 """Spreadsheet A1 references: columns, cells, ranges, sheets and R1C1, with typed results.
 
 Zero dependencies. Every parser takes an optional ``limits`` (``EXCEL``, ``EXCEL_97``,
-``LIBREOFFICE``, ``GOOGLE_SHEETS`` or your own ``SheetLimits``) and every error is a
-``ValueError`` subclass of :class:`A1Error`.
+``LIBREOFFICE``, ``GOOGLE_SHEETS`` or your own ``SheetLimits``).
+Bad reference data raises :class:`A1Error` subclasses; wrong types raise ``TypeError``.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from ._range import RangeRef
 from ._sheet import needs_quotes, quote_sheet_name, split_sheet
 from ._spans import ColumnSpan, RowSpan
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "EXCEL",

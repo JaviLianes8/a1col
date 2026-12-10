@@ -9,6 +9,7 @@ from ._errors import InvalidReferenceError
 from ._grid import GridMixin
 from ._limits import SheetLimits
 from ._sheet import split_sheet, with_sheet_prefix
+from ._validation import require_bool
 
 
 @dataclass(frozen=True)
@@ -18,16 +19,20 @@ class RangeRef(GridMixin):
     Corners are kept as written (``C3:A1`` stays ``C3:A1``); every geometric property
     uses the normalized bounds. ``len(rng)`` is the number of cells and iterating
     yields every cell row by row. The sheet lives on both corners and prints once.
+
+    >>> from a1col import RangeRef
+    >>> RangeRef.parse("C3:A1").size
+    9
     """
 
     start: CellRef
     end: CellRef
 
     def __post_init__(self) -> None:
+        if not issubclass(type(self.start), CellRef) or not issubclass(type(self.end), CellRef):
+            raise TypeError("range corners must be CellRef instances")
         if self.start.sheet != self.end.sheet:
-            raise InvalidReferenceError(
-                f"range corners are on different sheets: {self.start.sheet!r}, {self.end.sheet!r}"
-            )
+            raise InvalidReferenceError("range corners are on different sheets")
 
     @classmethod
     def parse(cls, text: str, *, limits: SheetLimits | None = None) -> RangeRef:
@@ -39,11 +44,11 @@ class RangeRef(GridMixin):
             OutOfBoundsError: a corner lies outside ``limits``.
         """
         sheet, body = split_sheet(text)
-        parts = body.split(":")
+        parts = body.split(":", 2)
         if len(parts) > 2:
-            raise InvalidReferenceError(f"a range has at most one ':': {text!r}")
-        start = cell_from_body(parts[0], sheet, limits, text)
-        return cls(start, cell_from_body(parts[-1], sheet, limits, text))
+            raise InvalidReferenceError("a range has at most one ':'")
+        start = cell_from_body(parts[0], sheet, limits)
+        return cls(start, cell_from_body(parts[-1], sheet, limits))
 
     @classmethod
     def from_r1c1(
@@ -67,10 +72,14 @@ class RangeRef(GridMixin):
         return RangeRef(start, end)
 
     def _same_sheet(self, other: CellRef | RangeRef) -> bool:
+        if not issubclass(type(other), (CellRef, RangeRef)):
+            raise TypeError("comparison needs a CellRef or RangeRef")
         return self.sheet is None or other.sheet is None or self.sheet == other.sheet
 
     def __contains__(self, item: object) -> bool:
-        if not isinstance(item, CellRef) or not self._same_sheet(item):
+        if not issubclass(type(item), CellRef) or not isinstance(item, CellRef):
+            return False
+        if not self._same_sheet(item):
             return False
         return (
             self.min_column <= item.column <= self.max_column
@@ -94,6 +103,8 @@ class RangeRef(GridMixin):
 
     def intersection(self, other: RangeRef) -> RangeRef | None:
         """Return the overlapping block (relative corners), or ``None`` when disjoint."""
+        if not issubclass(type(other), RangeRef):
+            raise TypeError("intersection needs a RangeRef")
         if not self._same_sheet(other):
             return None
         left, right = max(self.min_column, other.min_column), min(self.max_column, other.max_column)
@@ -125,6 +136,7 @@ class RangeRef(GridMixin):
 
     def to_a1(self, *, include_sheet: bool = True) -> str:
         """Return ``start:end`` in A1 text with the sheet prefix written once."""
+        require_bool(include_sheet, "include_sheet")
         body = f"{self.start.to_a1(include_sheet=False)}:{self.end.to_a1(include_sheet=False)}"
         return with_sheet_prefix(self.sheet if include_sheet else None, body)
 

@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import argparse
-import errno
-import io
 import json
-import os
 import sys
 from collections.abc import Iterable, Sequence
 from typing import NoReturn
 
+from . import __version__
 from ._cell import CellRef
+from ._cli_io import close_pipe, configure_encoding, report_error
 from ._columns import column_to_index, index_to_column
 from ._describe import describe, describe_text
 from ._errors import A1Error
@@ -19,6 +18,7 @@ from ._limits import EXCEL, EXCEL_97, GOOGLE_SHEETS, LIBREOFFICE, SheetLimits
 from ._parse import parse_ref
 from ._r1c1 import a1_to_r1c1, r1c1_to_a1
 from ._range import RangeRef
+from ._validation import axis_delta, decimal_value
 
 LIMITS: dict[str, SheetLimits | None] = {
     "none": None,
@@ -33,11 +33,11 @@ examples:
   a1col column AA                    # 27
   a1col column 27                    # AA
   a1col column --zero-based AA       # 26
-  a1col parse "'My Sheet'!\\$A\\$1:C3"   # kind, sheet, bounds and size
+  a1col parse "'My Sheet'!A1:C3"   # kind, sheet, bounds and size
   a1col parse --json A1:C3
   a1col cells A1:B2                  # A1, B1, A2, B2, one per line
   a1col cells --by-row A1:C2         # one tab-separated line per row
-  a1col --limits excel cells A:A     # whole columns need a grid size
+  a1col --limits excel97 cells 1:1   # 256 cells; whole spans need a grid
   a1col r1c1 B3 --anchor A1          # R[2]C[1]
   a1col r1c1 A:C                     # C1:C3
   a1col a1 "R[-1]C[2]" --anchor C3   # E2
@@ -50,8 +50,17 @@ class _Parser(argparse.ArgumentParser):
     """Argument parser whose usage errors exit with status 1 like every other error."""
 
     def error(self, message: str) -> NoReturn:
-        self.print_usage(sys.stderr)
-        self.exit(1, f"{self.prog}: error: {message}\n")
+        try:
+            self.print_usage(sys.stderr)
+        except OSError as exc:
+            close_pipe(sys.stderr, exc)
+        report_error("invalid arguments; use --help")
+        raise SystemExit(1)
+
+    def exit(self, status: int = 0, message: str | None = None) -> NoReturn:
+        if status == 0:
+            sys.stdout.flush()
+        super().exit(status, message)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--version", action="version", version=f"a1col {__version__}")
     parser.add_argument(
         "--limits",
         choices=sorted(LIMITS),
@@ -84,8 +94,10 @@ def build_parser() -> argparse.ArgumentParser:
         conv.add_argument("--anchor", help="cell that relative parts are measured from")
     move = sub.add_parser("offset", help="move a cell or range")
     move.add_argument("ref", help="cell or cell range")
-    move.add_argument("--rows", type=int, default=0, help="rows to move (negative is up)")
-    move.add_argument("--columns", type=int, default=0, help="columns to move (negative is left)")
+    move.add_argument("--rows", type=axis_delta, default=0, help="rows to move (negative is up)")
+    move.add_argument(
+        "--columns", type=axis_delta, default=0, help="columns to move (negative is left)"
+    )
     move.add_argument(
         "--translate", action="store_true", help="move only relative parts, like copying a formula"
     )
@@ -95,7 +107,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _column(value: str, zero_based: bool, limits: SheetLimits | None) -> str:
     base = 0 if zero_based else 1
     if value.isascii() and value.isdigit():
-        return index_to_column(int(value) + 1 - base, limits=limits)
+        number = decimal_value(value.lstrip("0") or "0", "column index")
+        return index_to_column(number + 1 - base, limits=limits)
     return str(column_to_index(value, limits=limits) - 1 + base)
 
 
@@ -106,7 +119,7 @@ def _range_for_cells(ref: str, limits: SheetLimits | None) -> RangeRef:
     if isinstance(parsed, RangeRef):
         return parsed
     if limits is None:
-        raise A1Error(f"whole columns or rows need --limits to know where they end: {ref!r}")
+        raise A1Error("whole columns or rows need --limits to know where they end")
     return parsed.to_range(limits)
 
 
@@ -136,32 +149,25 @@ def _run_one(args: argparse.Namespace, limits: SheetLimits | None) -> str:
         return r1c1_to_a1(args.ref, args.anchor, limits=limits)
     target = parse_ref(args.ref, limits=limits)
     if not isinstance(target, (CellRef, RangeRef)):
-        raise A1Error(f"offset needs a cell or a cell range: {args.ref!r}")
+        raise A1Error("offset needs a cell or a cell range")
     mover = target.translate if args.translate else target.offset
     return str(mover(rows=args.rows, columns=args.columns, limits=limits))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line tool and return its exit status (0 ok, 1 on any error)."""
-    args = build_parser().parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
-        # Sheet names may hold any character; never crash on a narrow console encoding.
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(errors="backslashreplace")
+        configure_encoding(stream)
     try:
+        args = build_parser().parse_args(argv)
         for line in _run(args):
             print(line)
         sys.stdout.flush()
     except (A1Error, TypeError) as exc:
-        print(f"a1col: error: {exc}", file=sys.stderr)
+        report_error(str(exc))
         return 1
     except OSError as exc:
-        # A reader such as ``head`` closed the pipe early (EINVAL on Windows): not an error.
-        if not isinstance(exc, BrokenPipeError) and exc.errno != errno.EINVAL:
-            raise
-        devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull, sys.stdout.fileno())
-        return 0
+        close_pipe(sys.stdout, exc)
     return 0
 
 

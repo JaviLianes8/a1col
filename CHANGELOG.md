@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
+First stable release. The 24 names from 0.2.0, their parameter names and defaults,
+the frozen reference records and the existing console command remain supported.
+
+### Added
+
+- Run the same command with `python -m a1col`. Both entry points support `--version`.
+- Runnable API examples, spreadsheet reference evidence, seeded properties and
+  installed upgrade coverage from the published 0.2.0 release.
+
+### Changed
+
+- The Google Sheets preset allows a 20 million row axis for a one-column sheet.
+  It does not check the total workbook cell budget or promise those row and
+  column limits can be used together. For the former conservative row cap, pass
+  `SheetLimits("Legacy Sheets", 18_278, 10_000_000)`.
+- Coordinates must fit in 300 decimal digits, even when no spreadsheet grid was
+  selected. This covers both notations and keeps representation independent of
+  Python's configurable integer-to-text limit. Extremely large experimental
+  inputs that 0.2.0 might have accepted now raise `OutOfBoundsError`.
+- User-supplied reference text, sheet names, numbers and malformed option values
+  are no longer echoed in errors. Use the exception type or status, not its text.
+- An invalid anchor, grid argument, flag or move amount raises `TypeError`, rather
+  than leaking an attribute or arithmetic error. Integer-like move values are
+  converted before arithmetic.
+
+### Fixed
+
+- A CLI reader closing stdout early no longer emits a traceback for help,
+  version output or data. Diagnostics use stderr and keep their error status.
+
 ## [0.2.0]
 
 ### Added

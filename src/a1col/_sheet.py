@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from ._errors import InvalidReferenceError
+from ._validation import text_value
 
 # A name that may stand unquoted: word characters and dots, not starting with a digit.
 _BARE = re.compile(r"[^\W\d][\w.]*")
@@ -13,24 +14,29 @@ _LOOKS_A1 = re.compile(r"[A-Za-z]{1,3}[0-9]+", re.ASCII)
 _LOOKS_R1C1 = re.compile(r"[Rr][0-9]*([Cc][0-9]*)?|[Cc][0-9]*", re.ASCII)
 
 
-def _check_name(name: str) -> None:
-    if not isinstance(name, str):
-        raise TypeError(f"sheet name must be a str, got {type(name).__name__}")
+def _check_name(name: str) -> str:
+    name = text_value(name, "sheet name")
     if not name:
         raise InvalidReferenceError("sheet name must not be empty")
     if ":" in name:
-        # No spreadsheet allows ':' in a sheet name; in a reference it marks a 3D range.
-        raise InvalidReferenceError(f"3D references are not supported: {name!r}")
+        # A colon could be mistaken for a three-dimensional reference.
+        raise InvalidReferenceError("3D references are not supported")
+    return name
 
 
 def needs_quotes(name: str) -> bool:
     """Return whether ``name`` has to be wrapped in single quotes before a ``!``.
 
     A name may stay bare only when it is made of letters, digits, underscores and dots,
-    does not start with a digit or a dot, and does not itself read as an A1 reference
-    (``AB12``) or an R1C1 reference (``R1C1``, ``R``, ``C3``).
+    does not start with a digit or a dot, and does not look like a short A1 reference
+    (one to three letters, then digits, such as ``AB12``) or an R1C1 reference
+    (``R1C1``, ``R``, ``C3``).
+
+    >>> from a1col import needs_quotes
+    >>> needs_quotes("My Sheet")
+    True
     """
-    _check_name(name)
+    name = _check_name(name)
     if _BARE.fullmatch(name) is None:
         return True
     return bool(_LOOKS_A1.fullmatch(name) or _LOOKS_R1C1.fullmatch(name))
@@ -44,7 +50,12 @@ def quote_sheet_name(name: str) -> str:
 
     Raises:
         InvalidReferenceError: the name is empty or contains ``:``.
+
+    >>> from a1col import quote_sheet_name
+    >>> quote_sheet_name("My Sheet")
+    "'My Sheet'"
     """
+    name = text_value(name, "sheet name")
     if not needs_quotes(name):
         return name
     return "'" + name.replace("'", "''") + "'"
@@ -60,18 +71,21 @@ def split_sheet(text: str) -> tuple[str | None, str]:
     Raises:
         InvalidReferenceError: an unterminated quote, a quoted name not followed by
             ``!``, an empty name, or a bare name with characters that need quoting.
+
+    >>> from a1col import split_sheet
+    >>> split_sheet("Sheet1!A1")
+    ('Sheet1', 'A1')
     """
-    if not isinstance(text, str):
-        raise TypeError(f"reference must be a str, got {type(text).__name__}")
+    text = text_value(text, "reference")
     if text.startswith("'"):
         return _split_quoted(text)
     bang = text.find("!")
     if bang < 0:
         return None, text
     name, rest = text[:bang], text[bang + 1 :]
-    _check_name(name)
+    name = _check_name(name)
     if _BARE.fullmatch(name) is None:
-        raise InvalidReferenceError(f"sheet name {name!r} must be quoted: {text!r}")
+        raise InvalidReferenceError("sheet name must be quoted")
     return name, rest
 
 
@@ -86,15 +100,23 @@ def _split_quoted(text: str) -> tuple[str, str]:
                 i += 2
                 continue
             if not text.startswith("!", i + 1):
-                raise InvalidReferenceError(f"quoted sheet name must be followed by '!': {text!r}")
+                raise InvalidReferenceError("quoted sheet name must be followed by '!'")
             name = "".join(chars)
             _check_name(name)
             return name, text[i + 2 :]
         chars.append(char)
         i += 1
-    raise InvalidReferenceError(f"unterminated quoted sheet name: {text!r}")
+    raise InvalidReferenceError("unterminated quoted sheet name")
 
 
 def with_sheet_prefix(sheet: str | None, body: str) -> str:
     """Return ``body`` prefixed by the quoted ``sheet`` and ``!``, or alone if no sheet."""
     return body if sheet is None else f"{quote_sheet_name(sheet)}!{body}"
+
+
+def split_span_pair(text: str, kind: str) -> tuple[str | None, str, str]:
+    sheet, body = split_sheet(text)
+    parts = body.split(":", 2)
+    if len(parts) != 2:
+        raise InvalidReferenceError(f"whole {kind} need the form first:last")
+    return sheet, parts[0], parts[1]

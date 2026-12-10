@@ -6,8 +6,9 @@ import re
 from typing import NamedTuple
 
 from ._columns import column_to_index
-from ._errors import A1Error, InvalidReferenceError, InvalidRowError
-from ._limits import SheetLimits
+from ._errors import InvalidReferenceError, InvalidRowError
+from ._limits import SheetLimits, check_limits
+from ._validation import decimal_value
 
 _CELL = re.compile(r"(\$?)([A-Za-z]+)(\$?)([0-9]+)", re.ASCII)
 _COLUMN = re.compile(r"\$?[A-Za-z]+", re.ASCII)
@@ -31,13 +32,10 @@ def row_number(text: str, *, limits: SheetLimits | None = None) -> int:
         OutOfBoundsError: beyond ``limits.max_rows``.
     """
     if not text or not text.isascii() or not text.isdigit():
-        raise InvalidRowError(f"not a row number: {text!r}")
+        raise InvalidRowError("not a row number")
     if text[0] == "0":
-        raise InvalidRowError(f"row numbers start at 1 and have no leading zeros: {text!r}")
-    row = int(text)
-    if limits is not None:
-        limits.check_row(row)
-    return row
+        raise InvalidRowError("row numbers start at 1 and have no leading zeros")
+    return check_limits(limits, "row", decimal_value(text, "row"))
 
 
 def is_column_token(text: str) -> bool:
@@ -59,26 +57,14 @@ def row_coord(text: str, limits: SheetLimits | None) -> Coord:
     return Coord(row_number(text[1:] if absolute else text, limits=limits), absolute)
 
 
-def cell_coords(
-    text: str, limits: SheetLimits | None, context: str | None = None
-) -> tuple[Coord, Coord]:
-    """Lex ``$B$3`` into ``(column, row)`` coordinates.
-
-    ``context`` is the full reference ``text`` came from, quoted in error messages.
-
-    Raises:
-        InvalidReferenceError: the text is not a single A1 cell.
-    """
-    where = "" if context is None or context == text else f" in {context!r}"
+def cell_coords(text: str, limits: SheetLimits | None) -> tuple[Coord, Coord]:
+    """Lex an A1 cell into its column and row coordinates."""
     match = _CELL.fullmatch(text)
     if match is None:
-        raise InvalidReferenceError(f"not an A1 cell reference: {text!r}{where}")
+        raise InvalidReferenceError("not an A1 cell reference")
     col_mark, letters, row_mark, digits = match.groups()
-    try:
-        column = Coord(column_to_index(letters, limits=limits), col_mark == "$")
-        row = Coord(row_number(digits, limits=limits), row_mark == "$")
-    except A1Error as exc:
-        raise type(exc)(f"{exc}{where}") from None
+    column = Coord(column_to_index(letters, limits=limits), col_mark == "$")
+    row = Coord(row_number(digits, limits=limits), row_mark == "$")
     return column, row
 
 

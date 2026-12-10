@@ -16,20 +16,21 @@ is 16,384. Letters are ASCII and case-insensitive, and one leading `$` is allowe
 | `index0_to_column` | zero-based | `index0_to_column(26) == "AA"` |
 | `is_column` | n/a | `is_column("$xfd") is True`, never raises |
 
-Each conversion takes an optional `limits=`. Without it any length is accepted.
+Each conversion takes an optional `limits=`. Without it, the shared 300-digit coordinate bound still applies.
 Indexes may be any integer type, NumPy integers included (anything with
 `__index__`).
 
 ## Cells: `CellRef`
 
-```python
-from a1col import CellRef
-
-cell = CellRef.parse("$B3")
-cell.column, cell.row  # (2, 3), one-based
-cell.column_absolute, cell.row_absolute  # (True, False)
-cell.column0, cell.row0  # (1, 2), zero-based views
-CellRef.from_zero_based(column=1, row=2)  # B3
+```pycon
+>>> from a1col import CellRef
+>>> cell = CellRef.parse("$B3")
+>>> cell.column, cell.row, cell.column_absolute, cell.row_absolute
+(2, 3, True, False)
+>>> cell.column0, cell.row0
+(1, 2)
+>>> str(CellRef.from_zero_based(column=1, row=2))
+'B3'
 ```
 
 Rules: letters then digits, an optional `$` before each. Rows are ASCII digits with
@@ -54,14 +55,15 @@ and `RowSpan` move along their own axis only: `ColumnSpan.offset(columns)`,
 
 ## Ranges: `RangeRef`
 
-```python
-from a1col import CellRef, RangeRef
-
-rng = RangeRef.parse("C3:A1")
-str(rng)  # "C3:A1", corners kept as written
-str(rng.normalized())  # "A1:C3"
-rng.min_column, rng.max_column, rng.min_row, rng.max_row  # (1, 3, 1, 3)
-rng.width, rng.height, rng.size  # (3, 3, 9)
+```pycon
+>>> from a1col import RangeRef
+>>> rng = RangeRef.parse("C3:A1")
+>>> str(rng), str(rng.normalized())
+('C3:A1', 'A1:C3')
+>>> rng.min_column, rng.max_column, rng.min_row, rng.max_row
+(1, 3, 1, 3)
+>>> rng.width, rng.height, rng.size
+(3, 3, 9)
 ```
 
 * A single cell parses as a 1x1 range, so `RangeRef.parse("B2")` always works.
@@ -78,11 +80,12 @@ rng.width, rng.height, rng.size  # (3, 3, 9)
 `count`, containment (`cell in span`) or `letters()`. To get concrete cells call
 `to_range(limits)`, which defaults to the Excel grid:
 
-```python
-from a1col import EXCEL_97, ColumnSpan
-
-str(ColumnSpan.parse("A:C").to_range())  # "A1:C1048576"
-str(ColumnSpan.parse("A:C").to_range(EXCEL_97))  # "A1:C65536"
+```pycon
+>>> from a1col import EXCEL_97, ColumnSpan
+>>> str(ColumnSpan.parse("A:C").to_range())
+'A1:C1048576'
+>>> str(ColumnSpan.parse("A:C").to_range(EXCEL_97))
+'A1:C65536'
 ```
 
 The corners of `to_range` come back relative, whatever markers the span had.
@@ -95,7 +98,8 @@ depending on the text. Mixed forms such as `A1:C` or `A:3` are rejected.
 ## Sheet names and quoting
 
 A sheet name stays bare only when it is letters, digits, underscores and dots, does
-not start with a digit or dot, and does not read as a reference itself. Anything
+not start with a digit or dot, and does not look like a short A1 reference (one to
+three letters followed by digits) or an R1C1 reference. Anything
 else is wrapped in single quotes and every quote inside is doubled.
 
 | Name | Written as |
@@ -126,23 +130,25 @@ the cell that holds the formula (the anchor):
 | `$C$3` | `R3C3` |
 | `$A5` | `R[2]C1` |
 
-```python
-from a1col import CellRef, a1_to_r1c1, r1c1_to_a1
-
-a1_to_r1c1("A1:$C$3", "B2")  # "R[-1]C[-1]:R3C3"
-r1c1_to_a1("R[-1]C:R1C[2]", "B2")  # "B1:D$1"
-CellRef.from_r1c1("R[-1]C[2]", CellRef.parse("C3"))  # E2
+```pycon
+>>> from a1col import CellRef, a1_to_r1c1, r1c1_to_a1
+>>> a1_to_r1c1("A1:$C$3", "B2")
+'R[-1]C[-1]:R3C3'
+>>> r1c1_to_a1("R[-1]C:R1C[2]", "B2")
+'B1:D$1'
+>>> str(CellRef.from_r1c1("R[-1]C[2]", CellRef.parse("C3")))
+'E2'
 ```
 
 Whole rows and columns work too: `R2` is row 2, `R[-1]:R1` a block of rows, `C3`
 column C, and a lone `R` or `C` the anchor's own row or column.
 
-```python
-from a1col import a1_to_r1c1, r1c1_to_a1
-
-a1_to_r1c1("A:C")  # "C1:C3"
-a1_to_r1c1("$2:$2")  # "R2"
-r1c1_to_a1("C[1]:C3", "B2")  # "C:$C"
+```pycon
+>>> from a1col import a1_to_r1c1, r1c1_to_a1
+>>> a1_to_r1c1("A:C"), a1_to_r1c1("$2:$2")
+('C1:C3', 'R2')
+>>> r1c1_to_a1("C[1]:C3", "B2")
+'C:$C'
 ```
 
 Rules: letters `R` and `C` are case-insensitive; inside a reference a bare `R` or
@@ -159,12 +165,23 @@ an absolute number. With an anchor, conversions round-trip exactly.
 | --- | --- | --- |
 | `EXCEL` | 16,384 (`XFD`) | 1,048,576 |
 | `EXCEL_97` | 256 (`IV`) | 65,536 |
-| `LIBREOFFICE` | 16,384 (`XFD`), Calc 7.4 and later | 1,048,576 |
-| `GOOGLE_SHEETS` | 18,278 (`ZZZ`) | 10,000,000 (no fixed row limit; derived from the 10 million cell cap) |
+| `LIBREOFFICE` | 16,384 (`XFD`), standard Calc 7.4+ grid | 1,048,576 |
+| `GOOGLE_SHEETS` | 18,278 (`ZZZ`) | 20,000,000 (one-column ceiling, derived from the workbook cap) |
 
 Define your own with `SheetLimits("Mine", max_columns, max_rows)`. Pass any of them
 as `limits=` to parsers and movers, or use `check_column`, `check_row`, `contains`
 and `last_column` directly.
+
+The [Google workbook cap](https://workspaceupdates.googleblog.com/2026/09/doubled-cell-limits-in-google-sheets-now-generally-available.html)
+counts all tabs; the preset only checks axes and cannot enforce it. The standard
+Calc preset does not model optional jumbo sheets. Supply your own axes for a
+more restrictive spreadsheet or a nonstandard grid.
+
+A coordinate is at most 300 decimal digits in either notation, including when
+no application preset is selected. This keeps both formats and a rectangular
+cell count representable even when Python's integer conversion limit is at its
+minimum. For very large ranges `len(rng)` follows Python's length protocol and
+may overflow; `rng.size` returns the full count.
 
 ## Errors
 
@@ -177,8 +194,9 @@ ValueError
     OutOfBoundsError          below one, or past the limits
 ```
 
-Passing a non-string where text is expected, or a non-integer where a number is
-expected, raises `TypeError`. An invalid `SheetLimits` raises `A1Error`.
+Passing the wrong argument type raises `TypeError`. Invalid grid dimensions raise
+`A1Error` or its `OutOfBoundsError` subclass. Diagnostic text identifies the
+problem without echoing input or caller-supplied grid names.
 
 ## Command line
 
@@ -196,4 +214,6 @@ a1col [--limits {none,excel,excel97,libreoffice,google-sheets}] COMMAND
 | `offset REF --rows N --columns N [--translate]` | move a cell or range |
 
 `--limits` applies to every command. Results print to stdout with exit code 0. Every error prints `a1col: error: ...` to
-stderr with exit code 1, usage errors included.
+stderr with exit code 1, usage errors included. A consumer closing stdout early is
+not an input error; the command stops without a diagnostic. Both `a1col` and
+`python -m a1col` support `--version` and the same commands.

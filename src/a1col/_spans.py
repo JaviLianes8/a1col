@@ -9,19 +9,17 @@ from typing import ClassVar, TypeVar
 from ._cell import CellRef, check_axis
 from ._columns import index_to_column
 from ._errors import InvalidReferenceError
-from ._limits import EXCEL, SheetLimits
+from ._limits import EXCEL, SheetLimits, validated_grid
 from ._range import RangeRef
-from ._sheet import split_sheet, with_sheet_prefix
-from ._tokens import Coord, axis_text, column_coord, is_column_token, is_row_token, row_coord
-
-
-def _split_pair(text: str, kind: str) -> tuple[str | None, str, str]:
-    sheet, body = split_sheet(text)
-    parts = body.split(":")
-    if len(parts) != 2:
-        raise InvalidReferenceError(f"whole {kind} need the form first:last: {text!r}")
-    return sheet, parts[0], parts[1]
-
+from ._sheet import split_span_pair, with_sheet_prefix
+from ._tokens import (
+    axis_text,
+    column_coord,
+    is_column_token,
+    is_row_token,
+    row_coord,
+)
+from ._validation import int_value, require_bool, text_value
 
 _S = TypeVar("_S", bound="_Span")
 
@@ -38,8 +36,12 @@ class _Span:
     def __post_init__(self) -> None:
         object.__setattr__(self, "first", check_axis(self._axis, self.first, None))
         object.__setattr__(self, "last", check_axis(self._axis, self.last, None))
+        require_bool(self.first_absolute, "first_absolute")
+        require_bool(self.last_absolute, "last_absolute")
         if self.sheet is not None:
-            with_sheet_prefix(self.sheet, "")
+            sheet = text_value(self.sheet, "sheet name")
+            with_sheet_prefix(sheet, "")
+            object.__setattr__(self, "sheet", sheet)
 
     @property
     def low(self) -> int:
@@ -61,6 +63,7 @@ class _Span:
 
     def to_a1(self, *, include_sheet: bool = True) -> str:
         """Return ``first:last`` in A1 text, for example ``"$A:C"`` or ``"'Q1'!1:3"``."""
+        require_bool(include_sheet, "include_sheet")
         body = f"{self._label(self.first, self.first_absolute)}:"
         body += self._label(self.last, self.last_absolute)
         return with_sheet_prefix(self.sheet if include_sheet else None, body)
@@ -72,6 +75,7 @@ class _Span:
         return self.sheet is None or cell.sheet is None or self.sheet == cell.sheet
 
     def _shift(self: _S, delta: int, only_relative: bool, limits: SheetLimits | None) -> _S:
+        delta = int_value(delta, self._axis)
         first = self.first + (0 if only_relative and self.first_absolute else delta)
         last = self.last + (0 if only_relative and self.last_absolute else delta)
         first, last = check_axis(self._axis, first, limits), check_axis(self._axis, last, limits)
@@ -89,7 +93,12 @@ class _Span:
 
 @dataclass(frozen=True)
 class ColumnSpan(_Span):
-    """Whole columns, for example ``A:C`` or ``Sheet1!$B:$B``. Columns are one-based."""
+    """Whole columns, for example ``A:C`` or ``Sheet1!$B:$B``. Columns are one-based.
+
+    >>> from a1col import ColumnSpan
+    >>> list(ColumnSpan.parse("AZ:BB").letters())
+    ['AZ', 'BA', 'BB']
+    """
 
     @classmethod
     def parse(cls, text: str, *, limits: SheetLimits | None = None) -> ColumnSpan:
@@ -99,11 +108,11 @@ class ColumnSpan(_Span):
             InvalidReferenceError: not two column tokens joined by ``:``.
             OutOfBoundsError: a column lies beyond ``limits``.
         """
-        sheet, a, b = _split_pair(text, "columns")
+        sheet, a, b = split_span_pair(text, "columns")
         if not (is_column_token(a) and is_column_token(b)):
-            raise InvalidReferenceError(f"not a whole-column reference: {text!r}")
-        first: Coord = column_coord(a, limits)
-        last: Coord = column_coord(b, limits)
+            raise InvalidReferenceError("not a whole-column reference")
+        first = column_coord(a, limits)
+        last = column_coord(b, limits)
         return cls(first.value, last.value, first.absolute, last.absolute, sheet)
 
     def _label(self, value: int, absolute: bool) -> str:
@@ -126,6 +135,7 @@ class ColumnSpan(_Span):
 
         The corners come back relative: ``$A:$C`` gives ``A1:C1048576``.
         """
+        limits = validated_grid(limits)
         limits.check_column(self.high)
         start = CellRef(self.low, 1, sheet=self.sheet)
         return RangeRef(start, CellRef(self.high, limits.max_rows, sheet=self.sheet))
@@ -141,7 +151,12 @@ class ColumnSpan(_Span):
 
 @dataclass(frozen=True)
 class RowSpan(_Span):
-    """Whole rows, for example ``1:3`` or ``Sheet1!$5:$5``. Rows are one-based."""
+    """Whole rows, for example ``1:3`` or ``Sheet1!$5:$5``. Rows are one-based.
+
+    >>> from a1col import RowSpan
+    >>> RowSpan.parse("3:1").count
+    3
+    """
 
     _axis: ClassVar[str] = "row"
 
@@ -153,9 +168,9 @@ class RowSpan(_Span):
             InvalidReferenceError: not two row tokens joined by ``:``.
             OutOfBoundsError: a row lies beyond ``limits``.
         """
-        sheet, a, b = _split_pair(text, "rows")
+        sheet, a, b = split_span_pair(text, "rows")
         if not (is_row_token(a) and is_row_token(b)):
-            raise InvalidReferenceError(f"not a whole-row reference: {text!r}")
+            raise InvalidReferenceError("not a whole-row reference")
         first, last = row_coord(a, limits), row_coord(b, limits)
         return cls(first.value, last.value, first.absolute, last.absolute, sheet)
 
@@ -171,6 +186,7 @@ class RowSpan(_Span):
 
         The corners come back relative: ``$1:$3`` gives ``A1:XFD3``.
         """
+        limits = validated_grid(limits)
         limits.check_row(self.high)
         start = CellRef(1, self.low, sheet=self.sheet)
         return RangeRef(start, CellRef(limits.max_columns, self.high, sheet=self.sheet))
