@@ -18,9 +18,12 @@ class NormalIndex:
         return 2
 
 
-class InterruptingIndex:
+class SignallingIndex:
+    def __init__(self, signal: BaseException) -> None:
+        self.signal = signal
+
     def __index__(self) -> int:
-        raise KeyboardInterrupt
+        raise self.signal
 
 
 @pytest.mark.parametrize(
@@ -41,11 +44,28 @@ def test_index_hook_error_message_is_fixed(
     assert found.value.__cause__ is None and found.value.__context__ is None
 
 
-def test_index_hooks_keep_success_and_interruption() -> None:
+def test_index_hooks_keep_success() -> None:
     value = cast(int, NormalIndex())
     assert index_to_column(value) == "B"
     assert CellRef(value, 3) == CellRef(2, 3)
     assert SheetLimits("Small", value, 3).max_columns == 2
     assert CellRef(2, 3).offset(rows=value) == CellRef(2, 5)
-    with pytest.raises(KeyboardInterrupt):
-        index_to_column(cast(int, InterruptingIndex()))
+
+
+@pytest.mark.parametrize("signal_type", [MemoryError, KeyboardInterrupt])
+@pytest.mark.parametrize(
+    "invoke",
+    [
+        index_to_column,
+        lambda value: CellRef(value, 3),
+        lambda value: SheetLimits("Small", value, 3),
+        lambda value: CellRef(2, 3).offset(rows=value),
+    ],
+)
+def test_index_failure_signals_propagate_unchanged(
+    invoke: Callable[[int], object], signal_type: type[BaseException]
+) -> None:
+    marker = signal_type("synthetic control signal")
+    with pytest.raises(signal_type) as found:
+        invoke(cast(int, SignallingIndex(marker)))
+    assert found.value is marker

@@ -55,6 +55,8 @@ def test_every_public_name_has_a_working_example() -> None:
             if symbol not in a1col.__all__:
                 continue
             assert text and ">>> from a1col import " in text
+            if symbol in {"column_to_index", "index_to_column", "index0_to_column"}:
+                assert "300-digit coordinate limit" in text
             _script(text, symbol)
             seen.add(symbol)
     assert seen == set(a1col.__all__)

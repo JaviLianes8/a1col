@@ -50,7 +50,7 @@ def column_to_index(column: str, *, limits: SheetLimits | None = None) -> int:
 
     Raises:
         InvalidColumnError: the text is empty, a lone ``$``, or not ASCII letters.
-        OutOfBoundsError: the column lies beyond ``limits.max_columns``.
+        OutOfBoundsError: past the chosen grid or shared 300-digit coordinate limit.
 
     >>> from a1col import column_to_index
     >>> column_to_index("AA")
@@ -71,7 +71,7 @@ def index_to_column(index: int, *, limits: SheetLimits | None = None) -> str:
     Any integer type works, NumPy integers included (anything with ``__index__``).
 
     Raises:
-        OutOfBoundsError: the index is below one, or beyond ``limits.max_columns``.
+        OutOfBoundsError: below one, past the chosen grid or past the 300-digit coordinate limit.
 
     >>> from a1col import index_to_column
     >>> index_to_column(28)
@@ -101,7 +101,7 @@ def index0_to_column(index: int, *, limits: SheetLimits | None = None) -> str:
     """Return the column letters for a zero-based index (``0`` is ``"A"``, ``26`` is ``"AA"``).
 
     Raises:
-        OutOfBoundsError: the index is negative, or beyond the grid of ``limits``.
+        OutOfBoundsError: negative or past the chosen grid or shared 300-digit coordinate limit.
 
     >>> from a1col import index0_to_column
     >>> index0_to_column(26)
