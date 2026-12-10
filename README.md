@@ -1,5 +1,7 @@
 # a1col
 
+[![Lianes8 Certified](https://lianes8studio.com/certified/lianes8-certified-badge.svg)](https://lianes8studio.com/certified)
+
 Spreadsheet A1 references for Python: column letters, cells, ranges, whole rows and
 columns, sheet names with correct quoting, and R1C1 conversion. Typed, frozen,
 dependency free.
